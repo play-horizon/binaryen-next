@@ -1,0 +1,31 @@
+# cargo-deny's configuration (https://embarkstudios.github.io/cargo-deny/), which CI checks on
+# every push and pull request, and the dependency workflow every day (CONTRIBUTING.md,
+# "Dependencies").
+
+# Every advisory of the RustSec database on a crate of Cargo.lock fails: a vulnerability, an
+# unmaintained or unsound crate, a yanked version. `ignore` lists none.
+[advisories]
+yanked = "deny"
+ignore = []
+
+# The licences the crate's dependencies may have, all permissive. cargo-deny leaves out those of the
+# tests alone, which nothing published holds.
+# binaryen-sys-next, which a program using the crate links in, also carries the licences of the
+# code Binaryen bundles.
+[licenses]
+allow = ["Apache-2.0", "Apache-2.0 WITH LLVM-exception", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.93
+exceptions = [
+    { crate = "binaryen-sys-next", allow = ["NCSA", "Unicode-DFS-2015"] },
+]
+
+# Several versions of one crate are reported, not refused; a wildcard requirement is refused.
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+# Crates come from crates.io only.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

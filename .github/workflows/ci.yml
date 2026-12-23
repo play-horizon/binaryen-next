@@ -1,0 +1,201 @@
+# Runs the tests on Linux, Windows and macOS; on Linux, also checks the line endings, the
+# formatting, Clippy and the API docs, builds the crate from its package, as crates.io would serve
+# it, and checks the dependencies with cargo-deny (deny.toml). Runs on pushes to main and on pull
+# requests.
+#
+# On main, once those pass and when the crate's version has no tag, it releases that version:
+# `version` decides what is left to do, `publish` uploads the package to crates.io, with a token
+# crates.io gives this workflow for the run through trusted publishing (no stored token), in the
+# environment `crates-io`, and `release` creates the GitHub release and its tag. A version already
+# on crates.io is only tagged; the crate's first version is published by hand (CONTRIBUTING.md,
+# "The first version").
+# The names of `test`, `checks`, `package` and `dependencies` are the checks a pull request must
+# pass: renaming one means changing the ruleset of `main` too.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One run at a time on main: a run that releases a version has tagged it before the next one looks
+# for the tag. A new push to a pull request stops the run of the one before.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Test (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+          - system: Windows
+            runner: windows-latest
+          - system: macOS
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Binaryen's build and the other dependencies', reused while the toolchain and the locked
+      # versions don't change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/
+          key: target-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - run: cargo test --locked
+
+  checks:
+    name: Format, lint and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fail on CRLF line endings
+        run: |
+          files=$(git grep -I -l $'\r' -- .) || exit 0
+          while IFS= read -r file; do
+            echo "::error file=$file::$file has CRLF line endings; convert it to LF."
+          done <<< "$files"
+          exit 1
+
+      - run: cargo fmt --check
+
+      - run: cargo clippy --locked --all-targets -- --deny warnings
+
+      - run: cargo doc --locked --no-deps
+
+  # Builds the crate from its package (`cargo package` builds what it packaged), which proves the
+  # package holds everything the build needs, before a version is published.
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: cargo package --locked
+
+  # Vulnerabilities, licences, banned crates and sources of the dependencies (deny.toml), with
+  # cargo-deny at a fixed version whose own dependencies Cargo checks against its Cargo.lock.
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: cargo install cargo-deny --version 0.22.0 --locked
+
+      - run: cargo deny --locked check
+
+  version:
+    name: Version to release
+    needs: [test, checks, package, dependencies]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: version
+        run: |
+          metadata="$(cargo metadata --no-deps --format-version 1 --locked)"
+          name="$(jq --raw-output '.packages[0].name' <<< "$metadata")"
+          version="$(jq --raw-output '.packages[0].version' <<< "$metadata")"
+          tag="$(git ls-remote --tags origin "refs/tags/v$version")"
+          versions="$(scripts/crates-io-versions.sh)"
+
+          publish=false
+          release=false
+          if [[ -n "$tag" ]]; then
+            echo "::notice::$name $version is already released"
+          elif [[ -z "$versions" ]]; then
+            echo "::notice::$name isn't on crates.io yet: its first version is published by hand (CONTRIBUTING.md, \"The first version\")"
+          else
+            release=true
+            if ! grep --quiet --fixed-strings --line-regexp "$version" <<< "$versions"; then
+              publish=true
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+
+  # Uploads the package without building it again (`package` did): the job that holds the token
+  # runs no build script.
+  publish:
+    name: Publish on crates.io
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Trades the run's OpenID Connect token for a crates.io token that expires after 30
+      # minutes, and revokes it when the job ends.
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --no-verify
+
+  # Runs after the upload, or alone when crates.io already has the version: the tag marks a
+  # version as released, so a failed upload leaves none and the next run tries again.
+  release:
+    name: GitHub release
+    needs: [version, publish]
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: >-
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --generate-notes --title "v$VERSION"
