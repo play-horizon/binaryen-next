@@ -1,0 +1,55 @@
+# A safe wrapper over the C API of Binaryen, whose raw bindings are binaryen-sys-next's. The
+# version follows the changes of this crate's own API, not Binaryen's releases (README.md).
+[package]
+name = "binaryen-next"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+authors = ["The binaryen-next contributors"]
+license = "MIT OR Apache-2.0"
+description = "Safe wrapper over Binaryen, the WebAssembly compiler and optimizer library: build, validate, optimize and write modules with Wasm GC and exception handling"
+repository = "https://github.com/play-horizon/binaryen-next"
+documentation = "https://docs.rs/binaryen-next"
+readme = "README.md"
+keywords = ["binaryen", "webassembly", "wasm", "compiler", "optimizer"]
+categories = ["wasm", "compilers", "api-bindings"]
+# One integration-test binary, tests/main.rs, whose modules are the other files of tests/.
+autotests = false
+# What building and testing the crate reads, and its licences: not the scripts and workflows that
+# maintain it.
+include = [
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+    "/README.md",
+    "/src/",
+    "/tests/",
+]
+
+[dependencies]
+# An exact version: a release of Binaryen can change what its C API expects without changing a
+# type the compiler checks, so each is taken after its changes are read (CONTRIBUTING.md).
+binaryen-sys-next = "=134.0.0"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+# The source maps the tests read are JSON.
+serde_json = "1.0.154"
+# The tests run what they build. wasmtime's GC needs a collector: the deferred reference-counting
+# one, the default.
+wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "gc", "gc-drc", "runtime", "std"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
