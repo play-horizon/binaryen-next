@@ -32,9 +32,8 @@ The API is documented on [docs.rs](https://docs.rs/binaryen-next).
 
 ## Using it
 
-```toml
-[dependencies]
-binaryen-next = "0.1"
+```sh
+cargo add binaryen-next
 ```
 
 It needs Rust 1.99 or later. The first build compiles Binaryen from the source `binaryen-sys-next`
@@ -118,10 +117,14 @@ not read or set the global options while this crate optimises or writes a module
 
 The version follows this crate's own API, by [semantic versioning](https://semver.org): below 1.0,
 a breaking change is a new minor version. Each version is built on one exact version of
-`binaryen-sys-next`, so on one Binaryen release; moving to a newer Binaryen is a new minor version,
-since it can change the code the optimiser writes. `binaryen-sys-next` links a native library, and
-Cargo accepts one version of it in a program: a program that also depends on it directly names the
-same version.
+`binaryen-sys-next`, so on one Binaryen release; moving to a newer one is a new minor version, since
+a newer Binaryen can change the code the optimiser writes. That version is released by itself, within
+about a day of `binaryen-sys-next`'s, once every check has passed on it, unless it needs a change of
+the crate
+([CONTRIBUTING.md](https://github.com/play-horizon/binaryen-next/blob/main/CONTRIBUTING.md#moving-to-a-newer-binaryen)).
+
+`binaryen-sys-next` links a native library, and Cargo accepts one version of it in a program: a
+program that also depends on it directly names the same version.
 
 ## Building and testing
 

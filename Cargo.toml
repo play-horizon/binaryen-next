@@ -28,8 +28,9 @@ include = [
 ]
 
 [dependencies]
-# An exact version: a release of Binaryen can change what its C API expects without changing a
-# type the compiler checks, so each is taken after its changes are read (CONTRIBUTING.md).
+# An exact version: a release of Binaryen can change its C API without changing a type the compiler
+# checks, so the update workflow takes each one after every check of CI has passed on it
+# (CONTRIBUTING.md, "Moving to a newer Binaryen").
 binaryen-sys-next = "=134.0.0"
 thiserror = "2.0.21"
 
