@@ -5,7 +5,7 @@ use binaryen_next::{
     AbstractHeapType, Catch, Error, HeapType, Name, Nullability, Optimization, Type,
 };
 
-use crate::support::{call, compile};
+use crate::support::{call, compile, instantiate};
 
 /// The type of a reference to a caught exception.
 fn exnref() -> Type {
@@ -297,4 +297,23 @@ fn a_tuple_local_holds_a_caught_exceptions_values() {
         module.export_function(&run, &run)
     });
     assert_eq!(call::<(), i64>(&wasm, "run", ()).unwrap(), -1);
+}
+
+#[test]
+fn an_exported_tag_is_the_one_named() {
+    let wasm = compile(|module| {
+        module.add_tag(&Name::new("other")?, &[])?;
+        let fail = module.add_tag(&Name::new("fail")?, &[Type::i64(), Type::i32()])?;
+        module.export_tag(&fail, &Name::new("failure")?)
+    });
+    let (mut store, instance) = instantiate(&wasm);
+    assert!(instance.get_tag(&mut store, "fail").is_none());
+    let tag = instance.get_tag(&mut store, "failure").unwrap();
+    let values: Vec<String> = tag
+        .ty(&store)
+        .ty()
+        .params()
+        .map(|value| value.to_string())
+        .collect();
+    assert_eq!(values, ["i64", "i32"]);
 }
