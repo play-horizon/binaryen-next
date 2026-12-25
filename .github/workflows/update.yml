@@ -1,0 +1,214 @@
+# Moves the crate to each new release of binaryen-sys-next, so to each new Binaryen, and releases
+# it, with nothing to do by hand: every day, and when run by hand, `state` finds whether main's
+# version is released (scripts/release-state.sh).
+#
+# When it is, `update` runs scripts/update-binaryen.sh; when there is a newer release, it commits
+# the new dependency and the crate's next minor version and pushes them to the branch
+# `update-binaryen`, never over a person's commits there. `test` runs CI on that commit, on the
+# three systems, which fails when the release needs a change of the crate (among its checks,
+# scripts/check-c-api.sh). `release` fast-forwards main to it and deletes the branch, and `publish`
+# starts CI on main, which publishes the version on crates.io and tags it. A failure before
+# `release` leaves main, the tags and crates.io as they were, and the next run tries again; what to
+# do about it is in CONTRIBUTING.md, "Moving to a newer Binaryen".
+#
+# When it isn't (a release that failed), nothing is updated: `resume` starts CI on main again to
+# finish it.
+#
+# Only the steps that push or start a workflow hold a token that may change the repository, and
+# their jobs run no code but this repository's, git, cargo (which builds nothing there) and gh.
+name: Update Binaryen
+
+on:
+  schedule:
+    - cron: '53 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-binaryen
+  cancel-in-progress: false
+
+# bash with `-eo pipefail`: a failing command fails its step, in a pipe too.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.state.outputs.version }}
+      state: ${{ steps.state.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state="$(scripts/release-state.sh)"
+          echo "$state"
+          echo "$state" >> "$GITHUB_OUTPUT"
+
+  # A branch `update-binaryen` holding a person's commits (a fix of a release that broke the
+  # update) is never overwritten: the run fails, and the person finishes the update. One holding
+  # only this workflow's commits (a run whose tests failed) is replaced, with a lease, so a commit
+  # pushed meanwhile isn't lost either. Only the last step holds the token.
+  update:
+    needs: state
+    if: needs.state.outputs.state == 'released'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: commit
+        run: |
+          release="$(scripts/update-binaryen.sh)"
+          if [[ -z "$release" ]]; then
+            exit 0
+          fi
+
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          lease="$(git ls-remote "$remote" refs/heads/update-binaryen | cut --fields=1)"
+          if [[ -n "$lease" ]]; then
+            git fetch --quiet "$remote" refs/heads/update-binaryen
+            while read -r author committer; do
+              if [[ "$author" != "$bot" || "$committer" != "$bot" ]]; then
+                echo "::error::update-binaryen holds a person's commits: finish that update by hand, or delete the branch if it is merged (CONTRIBUTING.md, \"When an update fails\")."
+                exit 1
+              fi
+            done < <(git log --format='%ae %ce' HEAD..FETCH_HEAD)
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email "$bot"
+          git commit --quiet --message "BUILD: binaryen-sys-next $release" -- Cargo.toml Cargo.lock
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "lease=$lease" >> "$GITHUB_OUTPUT"
+
+      - if: steps.commit.outputs.commit != ''
+        env:
+          LEASE: ${{ steps.commit.outputs.lease }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git push --force-with-lease="refs/heads/update-binaryen:$LEASE" \
+            "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY.git" \
+            HEAD:refs/heads/update-binaryen
+
+  # Starts CI on the branch and waits for it. The checks main requires must be on the commit itself:
+  # a workflow called as a part of this run would leave them on main's, and GitHub's rules don't
+  # count those of a run another workflow started. So once CI has passed, each of its jobs that did
+  # is written on the commit as a status of the same name, which the rules count.
+  test:
+    needs: update
+    if: needs.update.outputs.commit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      statuses: write
+    steps:
+      - env:
+          COMMIT: ${{ needs.update.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
+            --field ref=update-binaryen --field return_run_details=true --jq .workflow_run_id)"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+          echo "CI: $url"
+          while :; do
+            sleep 60
+            # An answer GitHub fails to give is asked for again.
+            IFS=$'\t' read -r status conclusion commit < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" \
+              --jq '[.status, .conclusion // "none", .head_sha] | @tsv') || continue
+            if [[ "$status" == completed ]]; then
+              break
+            fi
+          done
+          if [[ "$conclusion" != success || "$commit" != "$COMMIT" ]]; then
+            echo "::error::CI ended with $conclusion on $commit, for the update's commit $COMMIT: $url (CONTRIBUTING.md, \"When an update fails\")"
+            exit 1
+          fi
+          jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "success") | .name')"
+          while read -r job; do
+            gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" --silent \
+              --field state=success --field context="$job" --field target_url="$url"
+          done <<< "$jobs"
+
+  release:
+    needs: [update, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A plain push only fast-forwards: if main moved since `update`, nothing changes, and the
+      # next run starts from the new main.
+      - env:
+          COMMIT: ${{ needs.update.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git push "$remote" "$COMMIT:refs/heads/main"
+          if ! git push --force-with-lease="refs/heads/update-binaryen:$COMMIT" "$remote" :refs/heads/update-binaryen; then
+            echo "::warning::update-binaryen holds commits pushed during this run: it is kept"
+          fi
+
+  # A push made with a workflow's own token starts no workflow.
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # Fails when it had to start CI again, so that a person hears of it: a release that keeps failing
+  # makes every run fail until a person fixes it. A run of CI still going on main is left to it.
+  resume:
+    needs: state
+    if: needs.state.outputs.state == 'unpublished' || needs.state.outputs.state == 'unreleased'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          VERSION: ${{ needs.state.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          running="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --json status --jq '[.[] | select(.status != "completed")] | length')"
+          if (( running > 0 )); then
+            echo "$VERSION isn't released yet: CI is still running on main."
+            exit 0
+          fi
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "::error::the release of $VERSION wasn't finished: started CI on main again to finish it (CONTRIBUTING.md, \"Releases\")"
+          exit 1

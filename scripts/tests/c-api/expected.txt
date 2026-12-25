@@ -1,0 +1,7 @@
+Index	pub type Index = u32;	pub type Index = u64;
+LIMIT	pub const LIMIT: u32 = 4;	pub const LIMIT: u32 = 5;
+Pair	pub struct Pair { pub first: *mut ::core::ffi::c_void, pub second: usize, }	pub struct Pair { pub first: *mut ::core::ffi::c_void, pub second: u32, }
+ParameterChanged	pub fn ParameterChanged(module: OpaqueRef, type_: Handle) -> Handle;	pub fn ParameterChanged(module: OpaqueRef, type_: OtherHandle) -> Handle;
+ParametersSwapped	pub fn ParametersSwapped(module: OpaqueRef, left: Handle, right: Handle);	pub fn ParametersSwapped(module: OpaqueRef, right: Handle, left: Handle);
+Removed	pub fn Removed(module: OpaqueRef);	
+Value	pub union Value { pub integer: i32, pub number: i64, }	pub union Value { pub integer: i32, pub number: f64, }

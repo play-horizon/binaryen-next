@@ -1,8 +1,9 @@
 # Checks the crate's dependencies every day, and when run by hand, so that a problem found after
 # the last push shows up: `deny` runs cargo-deny (deny.toml: vulnerabilities, licences, banned
 # crates, sources), as CI does on every push, and fails on a newly published advisory too;
-# `outdated` fails when a direct dependency has a newer release than the one Cargo.lock holds
-# (scripts/check-outdated.sh), listing them in the job summary.
+# `outdated` fails when a direct dependency other than binaryen-sys-next, which the update workflow
+# moves, has a newer release than the one Cargo.lock holds (scripts/check-outdated.sh), listing them
+# in the job summary.
 name: Dependencies
 
 on:

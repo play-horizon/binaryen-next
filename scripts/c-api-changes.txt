@@ -1,0 +1,5 @@
+# The items of Binaryen's C API the crate uses that a version of binaryen-sys-next removed or
+# changed, as a maintainer reviewed them. scripts/check-c-api.sh fails on such an item unless this
+# file lists it for the version Cargo.toml names; entries for another version don't count. After a
+# `release <version of binaryen-sys-next>` line, one line per item: its name, then what the
+# maintainer checked (CONTRIBUTING.md, "When the C API changes").
