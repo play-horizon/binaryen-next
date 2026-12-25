@@ -7,6 +7,22 @@ use wasmtime::{Caller, Linker};
 use crate::support::{call, compile, engine, instantiate_with};
 
 #[test]
+fn a_tee_sets_its_local_and_gives_the_value() {
+    // i64.add (local.tee 0 5) (local.get 0) = 5 + 5
+    let wasm = compile(|module| {
+        let run = Name::new("run")?;
+        let body = module.binary(
+            BinaryOperation::I64Add,
+            module.local_tee(0, module.i64(5), Type::i64()),
+            module.local_get(0, Type::i64()),
+        );
+        module.add_function(&run, &[], &[Type::i64()], &[Type::i64()], body)?;
+        module.export_function(&run, &run)
+    });
+    assert_eq!(call::<(), i64>(&wasm, "run", ()).unwrap(), 10);
+}
+
+#[test]
 fn a_loop_sums_one_to_ten() {
     // local 0: n, from 10 down to 1; local 1: the sum.
     let wasm = compile(|module| {
