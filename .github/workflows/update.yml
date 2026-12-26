@@ -3,7 +3,7 @@
 # version is released (scripts/release-state.sh).
 #
 # When it is, `update` runs scripts/update-binaryen.sh; when there is a newer release, it commits
-# the new dependency and the crate's next minor version and pushes them to the branch
+# the new dependency and the crate's next version and pushes them to the branch
 # `update-binaryen`, never over a person's commits there. `test` runs CI on that commit, on the
 # three systems, which fails when the release needs a change of the crate (among its checks,
 # scripts/check-c-api.sh). `release` fast-forwards main to it and deletes the branch, and `publish`
