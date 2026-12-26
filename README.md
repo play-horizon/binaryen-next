@@ -115,10 +115,11 @@ not read or set the global options while this crate optimises or writes a module
 
 ## Versions
 
-The version follows this crate's own API, by [semantic versioning](https://semver.org): below 1.0,
-a breaking change is a new minor version. Each version is built on one exact version of
-`binaryen-sys-next`, so on one Binaryen release; moving to a newer one is a new minor version, since
-a newer Binaryen can change the code the optimiser writes. That version is released by itself, within
+The major version is the Binaryen release, as `binaryen-sys-next`'s is: `134.x.y` is built on
+`version_134`. A change of the crate on the same Binaryen release is a new minor or patch version, and
+never a breaking one, by [semantic versioning](https://semver.org): a breaking change of its API waits
+for the next Binaryen. Each version is built on one exact version of `binaryen-sys-next`, whose minor
+and patch numbers can differ from this crate's. A newer Binaryen's version is released by itself, within
 about a day of `binaryen-sys-next`'s, once every check has passed on it, unless it needs a change of
 the crate
 ([CONTRIBUTING.md](https://github.com/play-horizon/binaryen-next/blob/main/CONTRIBUTING.md#moving-to-a-newer-binaryen)).

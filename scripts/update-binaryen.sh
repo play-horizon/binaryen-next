@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Moves the crate to the latest release of binaryen-sys-next, so to a newer Binaryen: sets the
-# dependency's exact version and the crate's next minor version, in Cargo.toml and Cargo.lock. It
-# builds and commits nothing: the update workflow commits the result and runs CI on it.
+# dependency's exact version and the crate's version, in Cargo.toml and Cargo.lock. The crate's major
+# version is Binaryen's release: a newer one gives <N>.0.0, and a new version of binaryen-sys-next on
+# the same release the crate's next minor version. It builds and commits nothing: the update workflow
+# commits the result and runs CI on it.
 #
 # It needs cargo, curl, jq and GNU coreutils, and network access to crates.io.
 #
@@ -19,7 +21,11 @@ if [[ ! "$current" =~ ^=[0-9]+\.[0-9]+\.[0-9]+$ || ! "$version" =~ ^([0-9]+)\.([
 	echo "Cargo.toml holds no exact version of binaryen-sys-next ('$current'), or no release version of the crate ('$version')" >&2
 	exit 1
 fi
-next="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1)).0"
+if [[ "${latest%%.*}" == "${BASH_REMATCH[1]}" ]]; then
+	next="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1)).0"
+else
+	next="${latest%%.*}.0.0"
+fi
 
 if [[ "$(printf '%s\n' "${current#=}" "$latest" | sort --version-sort | tail --lines=1)" == "${current#=}" ]]; then
 	echo "already on binaryen-sys-next ${current#=}" >&2

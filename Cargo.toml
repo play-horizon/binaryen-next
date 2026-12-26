@@ -1,5 +1,5 @@
-# A safe wrapper over the C API of Binaryen, whose raw bindings are binaryen-sys-next's. The
-# version follows the changes of this crate's own API, not Binaryen's releases (README.md).
+# A safe wrapper over the C API of Binaryen, whose raw bindings are binaryen-sys-next's. The major
+# version is Binaryen's release, as binaryen-sys-next's is (README.md, "Versions").
 [package]
 name = "binaryen-next"
 version = "0.1.1"

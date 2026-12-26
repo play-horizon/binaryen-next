@@ -81,14 +81,16 @@ Files use LF line endings.
 `binaryen-sys-next` publishes a version `<N>.0.0` for each Binaryen release `version_<N>`, and a new
 minor or patch version for a change of its own. The update workflow
 (`.github/workflows/update.yml`) runs every day, and on demand from the Actions tab, and moves the
-crate to each of them:
+crate to each of them. The crate's major version is Binaryen's release too
+([README.md](README.md#versions)):
 
 1. **state** finds whether the version on `main` is released. If it isn't, nothing is updated:
    **resume** starts CI on `main` again to finish that release, and fails, so that a person hears of
    it. It leaves a run of CI still going there to finish. While crates.io has no version of the crate
    at all, the run ends here ([The first version](#the-first-version)).
 2. **update** runs `scripts/update-binaryen.sh`, which sets the dependency to the latest
-   `binaryen-sys-next` and the crate to its next minor version, and pushes the result, as the commit
+   `binaryen-sys-next`, and the crate to `<N>.0.0` for a newer Binaryen, or to its next minor version
+   for a new version of `binaryen-sys-next` on the same one. It pushes the result, as the commit
    `BUILD: binaryen-sys-next <version>`, to the branch `update-binaryen`. When there is nothing
    newer, the run ends there.
 3. **test** runs CI on that commit: the tests on Linux, Windows and macOS, and every other check,
@@ -156,8 +158,9 @@ The crate depends on `binaryen-sys-next` and `thiserror`, and its tests on `wasm
 The update workflow releases what `main` holds with each newer Binaryen. A maintainer releases it at
 any other time with a pull request of its own, whose only commit, `CHORE: bump version to X.Y.Z`, sets
 `version` in `Cargo.toml` and `Cargo.lock`, following
-[semantic versioning](https://semver.org) over everything merged since the last release: below 1.0, a
-breaking change, or a newer Binaryen, is a new minor version.
+[semantic versioning](https://semver.org) over everything merged since the last release: a new feature
+is a new minor version, a fix a patch version. The major version is Binaryen's release, so a breaking
+change stays in its pull request until the next Binaryen, and joins it on the branch `update-binaryen`.
 
 When `Cargo.toml` on `main` holds a version with no GitHub release, CI
 (`.github/workflows/ci.yml`) runs every check, publishes the version on crates.io with
