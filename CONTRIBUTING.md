@@ -10,6 +10,14 @@ Bug reports, fixes and more of Binaryen's C API are welcome.
   instruction or an option when a compiler needs it.
 - **A new dependency**: open an issue first, with why it is needed, its licence and its size.
 
+## What you can change
+
+| Welcome as a pull request | Open an issue first | Kept by the maintainers |
+| --- | --- | --- |
+| Bug fixes, tests, documentation | More of Binaryen's C API, a new dependency | Workflows, releases and versions, the licence |
+
+What the maintainers keep still welcomes issues: report the problem, and one of us fixes it.
+
 ## Setup
 
 Requirements: [rustup](https://rustup.rs), which installs the toolchain `rust-toolchain.toml` names,
