@@ -2,7 +2,7 @@
 # version follows the changes of this crate's own API, not Binaryen's releases (README.md).
 [package]
 name = "binaryen-next"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 authors = ["The binaryen-next contributors"]
